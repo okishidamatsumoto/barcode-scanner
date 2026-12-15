@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width,initial-scale=1">
+
+<title>消耗品バーコード読取</title>
+
+<style>
+body {
+  font-family: sans-serif;
+  text-align: center;
+  background: #f2f5f9;
+  padding: 15px;
+}
+
+h2 { color: #174b83; }
+
+button {
+  background: #0078d4;
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 15px;
+  font-size: 18px;
+  width: 90%;
+  margin: 8px;
+}
+
+video {
+  width: 100%;
+  max-width: 450px;
+  background: black;
+}
+
+input {
+  width: 90%;
+  padding: 12px;
+  font-size: 20px;
+  text-align: center;
+}
+</style>
+</head>
+
+<body>
+
+<h2>消耗品バーコード読取</h2>
+
+<button id="start">カメラ起動</button>
+<button id="stop">カメラ停止</button>
+
+<p id="status">待機中</p>
+
+<video id="video" playsinline muted></video>
+
+<h3>読み取り結果</h3>
+<input id="result" readonly>
+
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+
+<script>
+let reader = null;
+let controls = null;
+
+const statusText =
+  document.getElementById("status");
+
+document.getElementById("start").onclick =
+async function() {
+
+  if (reader) {
+    statusText.textContent = "読み取り中です";
+    return;
+  }
+
+  if (!window.ZXing) {
+    statusText.textContent =
+      "読み取りライブラリを読み込めません";
+    return;
+  }
+
+  if (!navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia) {
+    statusText.textContent =
+      "カメラを利用できません";
+    return;
+  }
+
+  try {
+    reader = new ZXing.BrowserMultiFormatReader();
+
+    statusText.textContent =
+      "カメラを起動しています";
+
+    await reader.decodeFromVideoDevice(
+      undefined,
+      "video",
+      function(result, error) {
+        if (result) {
+          document.getElementById("result").value =
+            result.getText();
+
+          statusText.textContent =
+            "読み取り成功";
+        }
+      }
+    );
+
+    statusText.textContent =
+      "バーコードを映してください";
+
+  } catch (e) {
+    statusText.textContent =
+      "カメラ起動エラー";
+    stopCamera();
+  }
+};
+
+function stopCamera() {
+  if (reader) {
+    reader.reset();
+    reader = null;
+  }
+  statusText.textContent = "停止しました";
+}
+
+document.getElementById("stop").onclick =
+  stopCamera;
+
+window.addEventListener("pagehide", stopCamera);
+</script>
+
+</body>
+</html>
