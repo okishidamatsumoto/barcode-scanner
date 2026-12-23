@@ -172,10 +172,15 @@ $("add").onclick=()=>{
  save();render();
  $("code").value="";
  $("qty").value=1;
+
+ // 次の読み取りに備えてカメラを停止
+ stopCamera();
+
  locked=false;
  lastCode="";
- $("status").textContent="登録しました。次の商品を読み取れます";
-};
+
+ $("status").textContent=
+   "登録完了。カメラ起動を押して次の商品を読み取ってください";};
 $("csv").onclick=()=>{
  const rows=[["入庫日","登録日時","商品コード","数量"]];
  records.forEach(r=>{
