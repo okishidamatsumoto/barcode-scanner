@@ -2,209 +2,439 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>消耗品バーコード読取</title>
+<meta name="viewport"
+content="width=device-width,initial-scale=1">
+<title>消耗品バーコード読取 v3</title>
+
 <style>
-body{font-family:sans-serif;background:#f2f5f9;padding:12px}
-h2{text-align:center;color:#174b83}
-button{padding:12px;margin:5px 0;font-size:17px;border:0;
-border-radius:8px;background:#0078d4;color:white}
+body{
+ font-family:sans-serif;
+ background:#f2f5f9;
+ padding:12px;
+}
+h2{
+ text-align:center;
+ color:#174b83;
+}
+.card{
+ background:white;
+ padding:15px;
+ margin:12px 0;
+ border-radius:12px;
+}
+button{
+ background:#0078d4;
+ color:white;
+ border:0;
+ padding:14px;
+ border-radius:8px;
+ font-size:17px;
+ margin:5px 0;
+}
 .main{width:100%}
-video{width:100%;max-height:260px;background:#222}
-input{padding:10px;font-size:18px;box-sizing:border-box}
+video{
+ width:100%;
+ max-height:260px;
+ background:#222;
+}
+input{
+ padding:12px;
+ font-size:20px;
+ box-sizing:border-box;
+}
 #code{width:100%}
-#qty{width:100px}
-.card{background:white;padding:14px;border-radius:10px;margin:12px 0}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{border-bottom:1px solid #ddd;padding:7px;text-align:left}
-small{color:#555}
+#qty{width:120px}
+table{
+ width:100%;
+ border-collapse:collapse;
+ font-size:14px;
+}
+td,th{
+ border-bottom:1px solid #ddd;
+ padding:8px;
+ text-align:left;
+}
+#status{
+ color:#174b83;
+ font-weight:bold;
+}
 </style>
 </head>
+
 <body>
 
 <h2>消耗品バーコード読取</h2>
 
 <div class="card">
-<button class="main" id="start">カメラ起動</button>
-<button class="main" id="stop">カメラ停止</button>
+
+<button class="main" id="start">
+カメラ起動
+</button>
+
+<button class="main" id="stop">
+カメラ停止
+</button>
+
 <p id="status">待機中</p>
+
 <video id="video" playsinline muted></video>
+
 </div>
 
 <div class="card">
+
 <h3>読み取り結果</h3>
+
 <label>商品コード</label>
-<input id="code">
+<input id="code" readonly>
+
 <p>
 <label>数量：</label>
-<input id="qty" type="number" min="1" step="1" value="1">
+<input id="qty" type="number"
+min="1" step="1" value="1">
 </p>
-<button class="main" id="add">入庫一覧に追加</button>
+
+<button class="main" id="add">
+入庫一覧に追加
+</button>
+
 </div>
 
 <div class="card">
+
 <h3>本日の入庫集計</h3>
+
 <p id="today"></p>
-<div style="overflow-x:auto">
+
 <table>
-<thead><tr><th>商品コード</th><th>数量</th><th>操作</th></tr></thead>
+<thead>
+<tr>
+<th>商品コード</th>
+<th>数量</th>
+<th>操作</th>
+</tr>
+</thead>
 <tbody id="list"></tbody>
 </table>
-</div>
+
 </div>
 
 <div class="card">
+
 <h3>データ出力</h3>
-<button class="main" id="csv">履歴CSVを保存</button>
-<p><small>データはこの端末のブラウザ内に保存します。
-CSVを定期的にバックアップしてください。</small></p>
+
+<button class="main" id="csv">
+履歴CSVを保存
+</button>
+
+<p>※データはこの端末内に保存されます。</p>
+
 </div>
 
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+
 <script>
+
 const $=id=>document.getElementById(id);
+
 const KEY="barcode_stock_v2";
+
 let records=[];
 let reader=null;
-let lastCode="";
-let locked=false;
+let scanning=false;
+let detected=false;
+let session=0;
 
 try{
- const saved=JSON.parse(localStorage.getItem(KEY)||"[]");
- if(Array.isArray(saved))records=saved;
+ const data=JSON.parse(
+  localStorage.getItem(KEY)||"[]"
+ );
+ if(Array.isArray(data))records=data;
 }catch(e){}
 
 function dateJP(d=new Date()){
  return new Intl.DateTimeFormat("sv-SE",{
-  timeZone:"Asia/Tokyo",year:"numeric",
-  month:"2-digit",day:"2-digit"
+  timeZone:"Asia/Tokyo",
+  year:"numeric",
+  month:"2-digit",
+  day:"2-digit"
  }).format(d);
 }
+
 function save(){
- localStorage.setItem(KEY,JSON.stringify(records));
+ localStorage.setItem(
+  KEY,JSON.stringify(records)
+ );
 }
+
 function stopCamera(){
- if(reader){reader.reset();reader=null;}
+ session++;
+ scanning=false;
+
+ if(reader){
+  try{reader.reset();}catch(e){}
+  reader=null;
+ }
+
+ const video=$("video");
+ if(video.srcObject){
+  video.srcObject.getTracks().forEach(
+   track=>track.stop()
+  );
+  video.srcObject=null;
+ }
 }
-function render(){
- const day=dateJP();
- $("today").textContent="集計日："+day;
- const totals={};
- records.filter(r=>r.day===day).forEach(r=>{
-  totals[r.code]=(totals[r.code]||0)+r.qty;
- });
- const body=$("list");
- body.replaceChildren();
- Object.keys(totals).forEach(code=>{
-  const tr=document.createElement("tr");
-  const a=document.createElement("td");
-  const b=document.createElement("td");
-  const c=document.createElement("td");
-  a.textContent=code;
-  b.textContent=totals[code];
-  const edit=document.createElement("button");
-  edit.textContent="修正";
-  edit.onclick=()=>{
-   const value=prompt("本日の合計数量",totals[code]);
-   if(value===null)return;
-   const n=Number(value);
-   if(!Number.isSafeInteger(n)||n<0){
-    alert("0以上の整数を入力してください");return;
-   }
-   records=records.filter(r=>!(r.day===day&&r.code===code));
-   if(n>0)records.push({
-    day,code,qty:n,at:new Date().toISOString()
-   });
-   save();render();
-  };
-  const del=document.createElement("button");
-  del.textContent="削除";
-  del.onclick=()=>{
-   if(!confirm(code+" の本日分を削除しますか？"))return;
-   records=records.filter(r=>!(r.day===day&&r.code===code));
-   save();render();
-  };
-  c.append(edit,del);
-  tr.append(a,b,c);
-  body.append(tr);
- });
-}
+
 $("start").onclick=async()=>{
- if(reader)return;
+
+ if(scanning)return;
+
  if(!window.ZXing){
-  $("status").textContent="読取ライブラリを読み込めません";
+  $("status").textContent=
+   "読み取りライブラリの読み込みエラー";
   return;
  }
- try{
-  reader=new ZXing.BrowserMultiFormatReader();
-  $("status").textContent="カメラ起動中";
-  await reader.decodeFromVideoDevice(undefined,"video",(result)=>{
-   if(result&&!locked){
-    const code=result.getText();
-    if(code!==lastCode){
-     $("code").value=code;
-     $("qty").value=1;
-     lastCode=code;
-     locked=true;
-     $("status").textContent="数量を確認して追加してください";
-    }
-   }
-  });
-  $("status").textContent="バーコードを映してください";
- }catch(e){
-  stopCamera();
-  $("status").textContent="カメラ起動エラー";
- }
-};
-$("stop").onclick=()=>{
- stopCamera();$("status").textContent="停止しました";
-};
-$("add").onclick=()=>{
- const code=$("code").value.trim();
- const qty=Number($("qty").value);
- if(!code||!Number.isSafeInteger(qty)||qty<1){
-  alert("商品コードと1以上の整数数量を確認してください");
+
+ if(!navigator.mediaDevices){
+  $("status").textContent=
+   "カメラを利用できません";
   return;
  }
- records.push({
-  day:dateJP(),code,qty,at:new Date().toISOString()
- });
- save();render();
+
+ stopCamera();
+
+ detected=false;
+ scanning=true;
  $("code").value="";
  $("qty").value=1;
 
- // 次の読み取りに備えてカメラを停止
+ const current=++session;
+
+ $("status").textContent="カメラ起動中";
+
+ try{
+
+  const r=new ZXing.BrowserMultiFormatReader();
+  reader=r;
+
+  await r.decodeFromVideoDevice(
+   undefined,
+   "video",
+   (result,error)=>{
+
+    if(current!==session || detected)return;
+
+    if(result){
+
+     detected=true;
+
+     $("code").value=result.getText();
+
+     $("status").textContent=
+      "読み取り成功。数量を入力してください";
+
+     // 読み取り結果を確定してから停止
+     setTimeout(()=>{
+      if(current===session){
+       stopCamera();
+      }
+     },100);
+
+    }
+   }
+  );
+
+ }catch(e){
+
+  if(current===session){
+   stopCamera();
+   $("status").textContent=
+    "カメラ起動エラー";
+  }
+
+ }
+};
+
+$("stop").onclick=()=>{
+ stopCamera();
+ $("status").textContent="停止しました";
+};
+
+$("add").onclick=()=>{
+
+ const code=$("code").value.trim();
+ const qty=Number($("qty").value);
+
+ if(!code ||
+    !Number.isSafeInteger(qty) ||
+    qty<1){
+  alert("商品コードと数量を確認してください");
+  return;
+ }
+
  stopCamera();
 
- locked=false;
- lastCode="";
+ records.push({
+  day:dateJP(),
+  code:code,
+  qty:qty,
+  at:new Date().toISOString()
+ });
+
+ save();
+ render();
+
+ $("code").value="";
+ $("qty").value=1;
+ detected=false;
 
  $("status").textContent=
-   "登録完了。カメラ起動を押して次の商品を読み取ってください";};
-$("csv").onclick=()=>{
- const rows=[["入庫日","登録日時","商品コード","数量"]];
- records.forEach(r=>{
-  const at=new Date(r.at);
-  const time=new Intl.DateTimeFormat("ja-JP",{
-   timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",
-   day:"2-digit",hour:"2-digit",minute:"2-digit",
-   second:"2-digit",hour12:false
-  }).format(at);
-  rows.push([r.day,time,r.code,r.qty]);
- });
- const esc=v=>'"'+String(v).replace(/"/g,'""')+'"';
- const csv="\uFEFF"+rows.map(r=>r.map(esc).join(",")).join("\r\n");
- const url=URL.createObjectURL(new Blob([csv],{
-  type:"text/csv;charset=utf-8"
- }));
- const a=document.createElement("a");
- a.href=url;a.download="入庫履歴_"+dateJP()+".csv";
- a.click();
- setTimeout(()=>URL.revokeObjectURL(url),1000);
+  "登録完了。次の商品を読み取れます";
+
 };
+
+function render(){
+
+ const day=dateJP();
+
+ $("today").textContent="集計日："+day;
+
+ const totals={};
+
+ records.filter(r=>r.day===day)
+ .forEach(r=>{
+  totals[r.code]=(totals[r.code]||0)+r.qty;
+ });
+
+ const body=$("list");
+ body.replaceChildren();
+
+ Object.keys(totals).forEach(code=>{
+
+  const tr=document.createElement("tr");
+
+  const a=document.createElement("td");
+  const b=document.createElement("td");
+  const c=document.createElement("td");
+
+  a.textContent=code;
+  b.textContent=totals[code];
+
+  const edit=document.createElement("button");
+  edit.textContent="修正";
+
+  edit.onclick=()=>{
+
+   const value=prompt(
+    "本日の合計数量",
+    totals[code]
+   );
+
+   if(value===null)return;
+
+   const n=Number(value);
+
+   if(!Number.isSafeInteger(n)||n<0){
+    alert("0以上の整数を入力してください");
+    return;
+   }
+
+   records=records.filter(r=>
+    !(r.day===day&&r.code===code)
+   );
+
+   if(n>0){
+    records.push({
+     day:day,
+     code:code,
+     qty:n,
+     at:new Date().toISOString()
+    });
+   }
+
+   save();
+   render();
+  };
+
+  const del=document.createElement("button");
+  del.textContent="削除";
+
+  del.onclick=()=>{
+
+   if(!confirm("本日分を削除しますか？"))
+    return;
+
+   records=records.filter(r=>
+    !(r.day===day&&r.code===code)
+   );
+
+   save();
+   render();
+  };
+
+  c.append(edit,del);
+  tr.append(a,b,c);
+  body.append(tr);
+
+ });
+}
+
+$("csv").onclick=()=>{
+
+ const rows=[
+  ["入庫日","登録日時","商品コード","数量"]
+ ];
+
+ records.forEach(r=>{
+
+  const time=new Intl.DateTimeFormat("ja-JP",{
+   timeZone:"Asia/Tokyo",
+   year:"numeric",
+   month:"2-digit",
+   day:"2-digit",
+   hour:"2-digit",
+   minute:"2-digit",
+   second:"2-digit",
+   hour12:false
+  }).format(new Date(r.at));
+
+  rows.push([r.day,time,r.code,r.qty]);
+
+ });
+
+ const esc=v=>
+  '"'+String(v).replace(/"/g,'""')+'"';
+
+ const csv="\uFEFF"+
+  rows.map(r=>r.map(esc).join(","))
+  .join("\r\n");
+
+ const blob=new Blob([csv],{
+  type:"text/csv;charset=utf-8"
+ });
+
+ const url=URL.createObjectURL(blob);
+
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="入庫履歴_"+dateJP()+".csv";
+ a.click();
+
+ setTimeout(()=>{
+  URL.revokeObjectURL(url);
+ },1000);
+
+};
+
 setInterval(render,60000);
-window.addEventListener("pagehide",stopCamera);
+
+window.addEventListener(
+ "pagehide",stopCamera
+);
+
 render();
+
 </script>
+
 </body>
-</html>	
+</html>
